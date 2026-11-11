@@ -12,6 +12,8 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import '@mantine/core/styles.css'
+import '@mantine/notifications/styles.css'
+import { Notifications } from '@mantine/notifications'
 import './index.css'
 import {
   Completion,
@@ -23,12 +25,18 @@ import {
   Welcome,
 } from './App'
 import { ProgressProvider } from './app/progress'
+import { AchievementBoard } from './widgets/achievements/AchievementBoard'
 
 const rootRoute = createRootRoute({
   component: Layout,
   notFoundComponent: NotFound,
 })
 const routeTree = rootRoute.addChildren([
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/achievements',
+    component: AchievementBoard,
+  }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
@@ -84,6 +92,7 @@ const theme = createTheme({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="light">
+      <Notifications position="bottom-right" limit={2} zIndex={500} />
       <ProgressProvider>
         <RouterProvider router={router} />
       </ProgressProvider>

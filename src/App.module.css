@@ -15,7 +15,7 @@
   padding: 14px 28px;
   display: flex;
   align-items: center;
-  gap: 60px;
+  gap: 28px;
 }
 .brand {
   display: flex;
@@ -51,7 +51,7 @@
 }
 .nav {
   display: flex;
-  gap: 30px;
+  gap: 20px;
   flex: 1;
 }
 .nav a {
@@ -256,8 +256,6 @@
   display: grid;
   place-items: center;
   box-shadow: 0 12px 35px var(--shadow-color);
-
- 
 }
 .floatStar {
   z-index: 2;

@@ -102,6 +102,7 @@ export function Layout() {
           <nav className={styles.nav} aria-label="Основная навигация">
             <Link to="/roadmap">Маршрут</Link>
             <Link to="/reference">Справочник</Link>
+            <Link to="/achievements">Достижения</Link>
           </nav>
           <ThemeToggle />
           <div className={styles.headerProgress}>

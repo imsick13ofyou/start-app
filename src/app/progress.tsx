@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react'
 import { blocks } from '../entities/onboarding/content'
+import { notifications } from '@mantine/notifications'
+import { getNewAchievements } from '../entities/onboarding/achievements'
 import {
   emptyProgress,
   normalizeProgress,
@@ -58,8 +60,18 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   }, [])
   const update = useCallback((id: string, change: Partial<PointProgress>) => {
     const next = updatePoint(current.current, blocks, id, change)
+    const unlocked = getNewAchievements(current.current, next, blocks)
     current.current = next
     setProgress(next)
+    if (unlocked.length)
+      notifications.show({
+        id: `achievement-${unlocked.map((item) => item.id).join('-')}`,
+        title:
+          unlocked.length === 1 ? 'Новое достижение!' : 'Новые достижения!',
+        message: `${unlocked.map((item) => `«${item.title}»`).join(' и ')} — ${unlocked.length === 1 ? 'значок добавлен' : 'значки добавлены'} на доску достижений.`,
+        autoClose: 8000,
+        closeButtonProps: { 'aria-label': 'Закрыть уведомление о достижении' },
+      })
     queue.current = queue.current
       .catch(() => {})
       .then(() => repository.saveProgress(next))
@@ -67,6 +79,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       .catch(() => setError(true))
   }, [])
   const reset = useCallback(() => {
+    notifications.clean()
     const next = normalizeProgress(emptyProgress(), blocks)
     current.current = next
     setProgress(next)
