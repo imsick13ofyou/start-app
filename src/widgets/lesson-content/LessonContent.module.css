@@ -1,0 +1,37 @@
+.source {
+  display: flex;
+  gap: 15px;
+  background: var(--surface-alt);
+  border-radius: 17px;
+  padding: 20px;
+  margin-top: 38px;
+}
+.source > span {
+  flex: none;
+  color: var(--primary);
+}
+.source strong {
+  font-size: 13px;
+}
+.source p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 6px 0;
+}
+.source a {
+  display: block;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.source a svg {
+  vertical-align: middle;
+}
+@media (max-width: 380px) {
+  .source {
+    padding: 16px;
+    gap: 10px;
+  }
+}

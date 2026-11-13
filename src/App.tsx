@@ -1,11 +1,9 @@
 ﻿import { useEffect, useState } from 'react'
-import { flushSync } from 'react-dom'
 import {
   ActionIcon,
   Alert,
   Button,
   Progress,
-  Radio,
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core'
@@ -34,11 +32,12 @@ import {
   getCelebrationLevel,
   isAvailable,
   orderedPoints,
+  isBlockTestAvailable,
 } from './entities/onboarding/model'
-import { ModuleCompletionCelebration } from './widgets/module-completion/ModuleCompletionCelebration'
-import { ProgramCompletionModal } from './widgets/program-completion/ProgramCompletionModal'
+import { ContinueButton } from './widgets/progress-navigation/ContinueButton'
 import { CelebrationArt } from './shared/ui/celebration/CelebrationArt'
 import { useProgress } from './app/progress'
+import { LessonContent } from './widgets/lesson-content/LessonContent'
 import styles from './App.module.css'
 const points = orderedPoints(blocks)
 const blockIcons: Record<string, typeof IconSchool> = {
@@ -234,9 +233,11 @@ export function Welcome() {
 export function Roadmap() {
   const { progress, reset } = useProgress()
   const done = countDone(progress)
-  const current = points.find(
-    (p) => progress.points[p.id].status !== 'completed',
-  )
+  const completedBlocks = blocks.filter(
+    (block) => progress.blocks[block.id] === 'completed',
+  ).length
+  const overall =
+    ((done + completedBlocks) / (points.length + blocks.length)) * 100
   return (
     <main className={styles.page}>
       <div className={styles.intro}>
@@ -253,16 +254,18 @@ export function Roadmap() {
         <div className={styles.summary}>
           <span>ОБЩИЙ ПРОГРЕСС</span>
           <strong>
-            {Math.round((done / points.length) * 100)}
+            {Math.round(overall)}
             <small>%</small>
           </strong>
-          <Bar value={(done / points.length) * 100} label="Общий прогресс" />
+          <Bar value={overall} label="Общий прогресс: темы и итоговые тесты" />
           <p>
             {done} из {points.length} тем пройдено
+            <br />
+            Тесты: {completedBlocks} из {blocks.length}
           </p>
         </div>
       </div>
-      {done === points.length && (
+      {blocks.every((block) => progress.blocks[block.id] === 'completed') ? (
         <div className={styles.roadmapComplete}>
           <Button component={Link} to="/completion" radius="xl">
             Посмотреть итоги маршрута{' '}
@@ -272,6 +275,10 @@ export function Roadmap() {
               aria-hidden="true"
             />
           </Button>
+        </div>
+      ) : (
+        <div className={styles.roadmapComplete}>
+          <ContinueButton progress={progress} />
         </div>
       )}
       <div className={styles.roadmapLayout}>
@@ -291,7 +298,7 @@ export function Roadmap() {
                   <div className={styles.blockProgress} aria-hidden="true">
                     <span
                       style={{
-                        width: `${(completed / block.points.length) * 100}%`,
+                        width: `${((completed + (progress.blocks[block.id] === 'completed' ? 1 : 0)) / (block.points.length + 1)) * 100}%`,
                       }}
                     />
                   </div>
@@ -309,7 +316,7 @@ export function Roadmap() {
                     className={styles.blockCount}
                     aria-label={`Пройдено ${completed} из ${block.points.length} тем`}
                   >
-                    {completed === 3 ? (
+                    {progress.blocks[block.id] === 'completed' ? (
                       <IconCheck size={22} aria-hidden="true" />
                     ) : (
                       `${completed}/3`
@@ -363,6 +370,39 @@ export function Roadmap() {
                       </div>
                     )
                   })}
+                  <div className={styles.testNode}>
+                    {isBlockTestAvailable(block.id, progress, blocks) ? (
+                      <Button
+                        radius="xl"
+                        variant={
+                          progress.blocks[block.id] === 'completed'
+                            ? 'light'
+                            : 'filled'
+                        }
+                        renderRoot={(props) => (
+                          <Link
+                            {...props}
+                            to="/test/$blockId"
+                            params={{ blockId: block.id }}
+                          />
+                        )}
+                      >
+                        {progress.blocks[block.id] === 'completed'
+                          ? 'Повторить итоговый тест'
+                          : 'Пройти итоговый тест'}
+                      </Button>
+                    ) : (
+                      <span>
+                        <IconLock size={16} aria-hidden="true" /> Итоговый тест
+                        — после всех тем раздела
+                      </span>
+                    )}
+                    <p>
+                      {progress.blocks[block.id] === 'completed'
+                        ? 'Раздел завершён'
+                        : 'Для открытия следующего раздела ответь на все вопросы теста без ошибок.'}
+                    </p>
+                  </div>
                 </div>
               </section>
             )
@@ -378,29 +418,7 @@ export function Roadmap() {
               Двигайся постепенно — каждая открытая тема останется в
               справочнике.
             </p>
-            {current ? (
-              <Link
-                to="/lesson/$pointId"
-                params={{ pointId: current.id }}
-                className={styles.sideLink}
-              >
-                Продолжить{' '}
-                <IconArrowRight
-                  className={styles.inlineIcon}
-                  size={18}
-                  aria-hidden="true"
-                />
-              </Link>
-            ) : (
-              <Button component={Link} to="/completion" fullWidth radius="xl">
-                Итоги маршрута{' '}
-                <IconArrowRight
-                  className={styles.inlineIcon}
-                  size={18}
-                  aria-hidden="true"
-                />
-              </Button>
-            )}
+            <ContinueButton progress={progress} fullWidth />
           </div>
           <div className={styles.sideHint}>
             <strong>
@@ -437,15 +455,16 @@ export function Roadmap() {
 /** Пошаговый просмотр темы и сохранение позиции. */
 export function Lesson() {
   const { pointId } = useParams({ strict: false })
+  return <LessonScreen key={pointId} pointId={pointId} />
+}
+
+function LessonScreen({ pointId }: { pointId?: string }) {
   const { progress, update } = useProgress()
   const navigate = useNavigate()
   const point = points.find((p) => p.id === pointId)
   const available = point ? isAvailable(point.id, progress, blocks) : false
   const saved = point ? progress.points[point.id] : undefined
-  const [choice, setChoice] = useState<string | null>(null)
   const [finished, setFinished] = useState(false)
-  const [moduleFinished, setModuleFinished] = useState(false)
-  const [programFinished, setProgramFinished] = useState(false)
   const [topicCelebration, setTopicCelebration] = useState(false)
   useEffect(() => {
     if (point && available && saved?.status === 'not_started')
@@ -469,21 +488,13 @@ export function Lesson() {
   const BlockIcon = blockIcons[block.icon] ?? IconSchool
   const index = saved.cardIndex
   const card = point.cards[index]
+  const cardKey = `${point.id}:${index}`
   const pointIndex = points.indexOf(point)
   const next = points[pointIndex + 1]
+  const lastInBlock = !next || next.blockId !== point.blockId
   const move = (cardIndex: number) => {
-    setChoice(null)
     update(point.id, { cardIndex })
   }
-  if (moduleFinished)
-    return (
-      <ModuleCompletionCelebration
-        title={block.title}
-        onContinue={() => {
-          void navigate({ to: '/roadmap', hash: `block-${block.id}` })
-        }}
-      />
-    )
   if (finished)
     return (
       <>
@@ -496,7 +507,20 @@ export function Lesson() {
             <Button component={Link} to="/roadmap" variant="light" radius="xl">
               К маршруту
             </Button>
-            {next ? (
+            {lastInBlock ? (
+              <Button
+                radius="xl"
+                renderRoot={(props) => (
+                  <Link
+                    {...props}
+                    to="/test/$blockId"
+                    params={{ blockId: block.id }}
+                  />
+                )}
+              >
+                К итоговому тесту раздела
+              </Button>
+            ) : next ? (
               <Button
                 onClick={() => {
                   setFinished(false)
@@ -527,18 +551,6 @@ export function Lesson() {
             )}
           </div>
         </main>
-        <ProgramCompletionModal
-          opened={programFinished}
-          onClose={() => setProgramFinished(false)}
-          onReference={() => {
-            setProgramFinished(false)
-            void navigate({ to: '/reference' })
-          }}
-          onRoadmap={() => {
-            setProgramFinished(false)
-            void navigate({ to: '/roadmap' })
-          }}
-        />
       </>
     )
   return (
@@ -579,61 +591,7 @@ export function Lesson() {
           0{index + 1} / 0{point.cards.length}
         </span>
         <h2>{card.title}</h2>
-        {card.type === 'text' && <p>{card.text}</p>}
-        {card.type === 'steps' && (
-          <ol>
-            {card.steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        )}
-        {card.type === 'choice' && (
-          <>
-            <Radio.Group
-              value={choice}
-              onChange={setChoice}
-              aria-label={card.title}
-            >
-              <div className={styles.options}>
-                {card.options.map((option, i) => (
-                  <Radio value={String(i)} label={option} key={option} />
-                ))}
-              </div>
-            </Radio.Group>
-            {choice !== null && (
-              <Alert mt="lg">
-                {Number(choice) === card.answer
-                  ? 'Верно! '
-                  : 'Хорошая попытка. '}
-                {card.explanation}
-              </Alert>
-            )}
-          </>
-        )}
-        <div className={styles.source}>
-          <span>
-            <IconArrowUpRight size={22} aria-hidden="true" />
-          </span>
-          <div>
-            <strong>Проверь на официальном сайте</strong>
-            <p>Актуальные подробности и условия — у университета.</p>
-            {point.sources.map((source) => (
-              <a
-                key={source.url}
-                href={source.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {source.title}{' '}
-                <IconArrowUpRight
-                  className={styles.inlineIcon}
-                  size={16}
-                  aria-hidden="true"
-                />
-              </a>
-            ))}
-          </div>
-        </div>
+        <LessonContent key={cardKey} point={point} card={card} />
       </article>
       <div className={styles.lessonActions}>
         <Button
@@ -664,28 +622,12 @@ export function Lesson() {
             size="md"
             onClick={() => {
               const level = getCelebrationLevel(progress, blocks, point.id)
-              const finish = () => {
-                update(point.id, {
-                  status: 'completed',
-                  completedAt: saved.completedAt ?? new Date().toISOString(),
-                })
-                if (level === 'onboarding') {
-                  setTopicCelebration(false)
-                  setFinished(true)
-                  setProgramFinished(true)
-                } else if (level === 'block') setModuleFinished(true)
-                else {
-                  setTopicCelebration(level === 'topic')
-                  setFinished(true)
-                }
-              }
-              if (
-                level === 'block' &&
-                document.startViewTransition &&
-                !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-              )
-                document.startViewTransition(() => flushSync(finish))
-              else finish()
+              update(point.id, {
+                status: 'completed',
+                completedAt: saved.completedAt ?? new Date().toISOString(),
+              })
+              setTopicCelebration(level === 'topic')
+              setFinished(true)
             }}
           >
             Завершить тему{' '}
@@ -704,11 +646,14 @@ export function Lesson() {
 export function Completion() {
   const { progress } = useProgress()
   const done = countDone(progress)
-  if (done !== points.length)
+  if (!blocks.every((block) => progress.blocks[block.id] === 'completed'))
     return (
       <main className={styles.empty}>
         <h1>Всё ещё впереди!</h1>
-        <p>Заверши все темы, чтобы закончить маршрут.</p>
+        <p>
+          Изучи все темы и пройди итоговый тест каждого раздела, чтобы закончить
+          маршрут.
+        </p>
         <Button component={Link} to="/roadmap">
           К маршруту
         </Button>

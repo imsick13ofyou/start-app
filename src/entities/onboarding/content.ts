@@ -1,4 +1,5 @@
 import type { OnboardingBlock, OnboardingPoint } from './model'
+import { sectionTests } from './sectionTests.ts'
 
 type Topic = [string, string, string, string, string, string]
 const topics: Topic[][] = [
@@ -167,6 +168,7 @@ export const blocks: OnboardingBlock[] = sections.map(
     icon,
     theme,
     order: blockIndex,
+    test: sectionTests[id],
     points: topics[blockIndex].map(
       (
         [pointId, pointTitle, summary, what, action, url],
@@ -180,26 +182,10 @@ export const blocks: OnboardingBlock[] = sections.map(
         cards: [
           { type: 'text', title: 'Что это и зачем?', text: what },
           { type: 'text', title: 'Что сделать?', text: action },
-          ...(pointId === 'certificate'
-            ? [
-                {
-                  type: 'choice' as const,
-                  title: 'Где начать поиск справки?',
-                  options: [
-                    'В личном кабинете',
-                    'В расписании занятий',
-                    'В библиотечном каталоге',
-                  ],
-                  answer: 0,
-                  explanation:
-                    'Порядок заказа и доступные справки уточняй на официальной странице.',
-                },
-              ]
-            : []),
         ],
         sources: [
           {
-            title: 'Официальная информация НИТУ МИСИС',
+            title: `${pointTitle}: официальная информация`,
             url,
             owner: 'НИТУ МИСИС',
           },

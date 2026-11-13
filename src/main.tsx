@@ -10,6 +10,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  lazyRouteComponent,
 } from '@tanstack/react-router'
 import '@mantine/core/styles.css'
 import '@mantine/notifications/styles.css'
@@ -32,6 +33,14 @@ const rootRoute = createRootRoute({
   notFoundComponent: NotFound,
 })
 const routeTree = rootRoute.addChildren([
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/test/$blockId',
+    component: lazyRouteComponent(
+      () => import('./widgets/section-test/SectionTestPage'),
+      'SectionTestPage',
+    ),
+  }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/achievements',

@@ -6,11 +6,13 @@ import {
   normalizeProgress,
   orderedPoints,
   updatePoint,
+  submitBlockTest,
 } from '../src/entities/onboarding/model.ts'
 import {
   getAchievements,
   getNewAchievements,
 } from '../src/entities/onboarding/achievements.ts'
+import { correctAnswers, readBlock, finishBlock } from './helpers.mjs'
 
 const initial = () => normalizeProgress(emptyProgress(), blocks)
 const points = orderedPoints(blocks)
@@ -54,7 +56,14 @@ test('награда раздела требует все его темы и с�
   )
   assert.equal(locked.completed, 2)
   assert.equal(locked.unlocked, false)
-  const completed = complete(progress, points[2])
+  const read = complete(progress, points[2])
+  assert.deepEqual(getNewAchievements(progress, read, blocks), [])
+  const completed = submitBlockTest(
+    read,
+    blocks,
+    'first',
+    correctAnswers(blocks[0].test),
+  ).progress
   assert.deepEqual(
     getNewAchievements(progress, completed, blocks).map((item) => item.id),
     ['block-first'],
@@ -70,10 +79,17 @@ test('награда раздела требует все его темы и с�
   assert.deepEqual(getNewAchievements(restored, restored, blocks), [])
 })
 
-test('последняя тема открывает раздел и весь маршрут одновременно; сброс очищает коллекцию', () => {
+test('последний тест открывает раздел и весь маршрут одновременно; сброс очищает коллекцию', () => {
   let progress = initial()
-  for (const point of points.slice(0, -1)) progress = complete(progress, point)
-  const final = complete(progress, points.at(-1))
+  for (const block of blocks.slice(0, -1))
+    progress = finishBlock(progress, block)
+  progress = readBlock(progress, blocks.at(-1))
+  const final = submitBlockTest(
+    progress,
+    blocks,
+    'life',
+    correctAnswers(blocks.at(-1).test),
+  ).progress
   assert.deepEqual(
     getNewAchievements(progress, final, blocks).map((item) => item.id),
     ['block-life', 'university-explorer'],

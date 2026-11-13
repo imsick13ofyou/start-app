@@ -13,6 +13,7 @@ import {
   Title,
 } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
+import { ContinueButton } from '../progress-navigation/ContinueButton'
 import {
   IconAward,
   IconBook,
@@ -110,24 +111,7 @@ export function AchievementBoard() {
                 : 'Вся коллекция собрана. Нужные сведения всегда есть в справочнике.'}
             </Text>
           </Stack>
-          {next?.nextPointId ? (
-            <Button
-              renderRoot={(props) => (
-                <Link
-                  {...props}
-                  to="/lesson/$pointId"
-                  params={{ pointId: next.nextPointId! }}
-                />
-              )}
-              radius="xl"
-            >
-              Продолжить маршрут
-            </Button>
-          ) : (
-            <Button component={Link} to="/reference" radius="xl">
-              Открыть справочник
-            </Button>
-          )}
+          <ContinueButton progress={progress} />
         </Group>
       </Card>
       <Group justify="space-between" gap="md" mb="xl">
@@ -168,6 +152,11 @@ export function AchievementBoard() {
                 {item.unlocked ? item.description : item.requirement}
               </Text>
               <div className={styles.cardBottom}>
+                {!item.unlocked && item.completed === item.total && (
+                  <Text size="sm" mb="md">
+                    Материалы изучены. Осталось пройти итоговый тест.
+                  </Text>
+                )}
                 <Group justify="space-between" mb={6}>
                   <Text size="xs" c="dimmed">
                     {item.kind === 'first' ? 'Первая тема' : 'Темы пройдены'}
@@ -205,7 +194,7 @@ export function AchievementBoard() {
         </Card>
       )}
       <Text size="sm" c="dimmed" mt="xl">
-        Награды отмечают прохождение тем, а не оценку знаний. Они сохраняются
+        Награды отмечают прохождение тем и итоговых тестов. Они сохраняются
         вместе с прогрессом на этом устройстве. Сброс маршрута обнулит
         коллекцию.
       </Text>
@@ -252,21 +241,10 @@ export function AchievementBoard() {
                 Вернуться к полезным сведениям
               </Button>
             ) : (
-              selected.nextPointId && (
-                <Button
-                  renderRoot={(props) => (
-                    <Link
-                      {...props}
-                      to="/lesson/$pointId"
-                      params={{ pointId: selected.nextPointId! }}
-                    />
-                  )}
-                  radius="xl"
-                  onClick={() => setSelectedId(null)}
-                >
-                  Продолжить маршрут
-                </Button>
-              )
+              <ContinueButton
+                progress={progress}
+                onNavigate={() => setSelectedId(null)}
+              />
             )}
           </Stack>
         )}

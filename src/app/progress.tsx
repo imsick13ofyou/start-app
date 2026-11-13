@@ -15,9 +15,11 @@ import {
   emptyProgress,
   normalizeProgress,
   updatePoint,
+  submitBlockTest,
   type PointProgress,
   type ProgressSnapshot,
 } from '../entities/onboarding/model'
+import type { TestAnswers } from '../entities/onboarding/assessment'
 import { createProgressRepository } from '../shared/api/progressRepository'
 const repository = createProgressRepository()
 type ContextValue = {
@@ -26,6 +28,10 @@ type ContextValue = {
   error: boolean
   update: (id: string, change: Partial<PointProgress>) => void
   reset: () => void
+  submitTest: (
+    blockId: string,
+    answers: TestAnswers,
+  ) => ReturnType<typeof submitBlockTest>
 }
 const Context = createContext<ContextValue | null>(null)
 /** Загружает и последовательно сохраняет прогресс через адаптер. */
@@ -58,8 +64,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       active = false
     }
   }, [])
-  const update = useCallback((id: string, change: Partial<PointProgress>) => {
-    const next = updatePoint(current.current, blocks, id, change)
+  const commit = useCallback((next: ProgressSnapshot) => {
     const unlocked = getNewAchievements(current.current, next, blocks)
     current.current = next
     setProgress(next)
@@ -78,6 +83,20 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       .then(() => setError(false))
       .catch(() => setError(true))
   }, [])
+  const update = useCallback(
+    (id: string, change: Partial<PointProgress>) => {
+      commit(updatePoint(current.current, blocks, id, change))
+    },
+    [commit],
+  )
+  const submitTest = useCallback(
+    (blockId: string, answers: TestAnswers) => {
+      const result = submitBlockTest(current.current, blocks, blockId, answers)
+      if (result.progress !== current.current) commit(result.progress)
+      return result
+    },
+    [commit],
+  )
   const reset = useCallback(() => {
     notifications.clean()
     const next = normalizeProgress(emptyProgress(), blocks)
@@ -90,7 +109,9 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       .catch(() => setError(true))
   }, [])
   return (
-    <Context.Provider value={{ progress, loading, error, update, reset }}>
+    <Context.Provider
+      value={{ progress, loading, error, update, reset, submitTest }}
+    >
       {children}
     </Context.Provider>
   )

@@ -8,9 +8,11 @@ import styles from './ModuleCompletionCelebration.module.css'
 export function ModuleCompletionCelebration({
   title,
   onContinue,
+  message = 'Отличная работа! Ты стал ещё на шаг ближе к знакомству с МИСИС.',
 }: {
   title: string
   onContinue: () => void
+  message?: string
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -27,8 +29,8 @@ export function ModuleCompletionCelebration({
           Модуль завершён!
         </h1>
         <p className={styles.moduleName}>{title}</p>
-        <p className={styles.message}>
-          Отличная работа! Ты стал ещё на шаг ближе к знакомству с МИСИС.
+        <p className={styles.message} role="status">
+          {message}
         </p>
         <Button size="md" radius="xl" onClick={onContinue}>
           Продолжить путь{' '}

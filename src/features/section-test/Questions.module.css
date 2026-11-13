@@ -1,0 +1,59 @@
+.option,
+.answer,
+.target {
+  background: var(--surface);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+.selected,
+.option:focus-within {
+  border-color: var(--primary);
+  background: var(--accent-soft);
+}
+.controlBody {
+  align-items: center;
+  min-height: 44px;
+}
+.labelWrapper {
+  flex: 1;
+}
+.controlLabel {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.handle {
+  touch-action: none;
+  cursor: grab;
+  flex: none;
+}
+.handle:active {
+  cursor: grabbing;
+}
+.dragging {
+  opacity: 0.45;
+}
+.validTarget {
+  border-style: dashed;
+  border-color: var(--primary);
+}
+.over {
+  background: var(--accent-soft);
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+.overlay {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  border-color: var(--primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .option,
+  .answer,
+  .target {
+    transition: none;
+  }
+}

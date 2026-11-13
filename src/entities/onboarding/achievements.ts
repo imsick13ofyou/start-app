@@ -1,5 +1,6 @@
 import {
   orderedPoints,
+  getNextStep,
   type OnboardingBlock,
   type ProgressSnapshot,
 } from './model.ts'
@@ -44,7 +45,14 @@ export function getAchievements(
           Boolean(date) && Number.isFinite(Date.parse(date!)),
       )
       .sort()
-    const unlocked = target > 0 && completed.length >= target
+    const unlocked =
+      target > 0 &&
+      completed.length >= target &&
+      (kind === 'first' ||
+        (kind === 'block'
+          ? progress.blocks[blockId!] === 'completed'
+          : blocks.every((block) => progress.blocks[block.id] === 'completed')))
+    const next = getNextStep(progress, blocks)
     return {
       id,
       title,
@@ -55,10 +63,14 @@ export function getAchievements(
       completed: Math.min(completed.length, target),
       total: target,
       unlocked,
-      unlockedAt: unlocked ? dates[target - 1] : undefined,
-      nextPointId: points.find(
-        (point) => progress.points[point.id]?.status !== 'completed',
-      )?.id,
+      unlockedAt: unlocked
+        ? kind === 'block'
+          ? progress.passedTests[blockId!]
+          : kind === 'program'
+            ? Object.values(progress.passedTests).sort().at(-1)
+            : dates[target - 1]
+        : undefined,
+      nextPointId: next?.type === 'topic' ? next.id : undefined,
     }
   }
   const ids = points.map((point) => point.id)
@@ -77,7 +89,7 @@ export function getAchievements(
         `block-${block.id}`,
         block.title,
         `Ты познакомился с темами раздела «${block.title}». Нужные сведения можно найти в справочнике.`,
-        `Заверши все темы раздела «${block.title}».`,
+        `Изучи все темы раздела «${block.title}» и пройди итоговый тест без ошибок.`,
         'block',
         block.points.map((point) => point.id),
         block.points.length,
@@ -88,7 +100,7 @@ export function getAchievements(
       'university-explorer',
       'Университет стал ближе',
       'Ты познакомился со всеми темами маршрута. Справочник останется под рукой.',
-      'Заверши весь маршрут знакомства с университетом.',
+      'Изучи все темы и пройди итоговые тесты всех разделов.',
       'program',
       ids,
       ids.length,

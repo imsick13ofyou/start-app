@@ -7,102 +7,212 @@ import {
   orderedPoints,
   isAvailable,
   updatePoint,
-  completesProgram,
   getCelebrationLevel,
+  isBlockTestAvailable,
+  submitBlockTest,
+  getNextStep,
 } from '../src/entities/onboarding/model.ts'
 import { LocalStorageProgressRepository } from '../src/shared/api/progressRepository.ts'
 import { celebrationConfig } from '../src/shared/ui/celebration/config.ts'
-
+import { initial, readBlock, finishBlock, correctAnswers } from './helpers.mjs'
 const points = orderedPoints(blocks)
-const initial = () => normalizeProgress(emptyProgress(), blocks)
-const complete = (state, id) =>
-  updatePoint(state, blocks, id, {
-    status: 'completed',
-    completedAt: '2026-01-01',
-  })
-test('начальное состояние и доступность', () => {
-  const p = initial()
+
+test('начальное состояние открывает только первую тему; прямой переход к тесту закрыт', () => {
+  const progress = initial()
   assert.equal(points.length, 15)
-  assert.equal(p.blocks[blocks[0].id], 'not_started')
-  assert.equal(p.points[points[0].id].status, 'not_started')
-  assert.equal(isAvailable(points[0].id, p, blocks), true)
-  assert.equal(isAvailable(points[1].id, p, blocks), false)
+  assert.equal(isAvailable(points[0].id, progress, blocks), true)
+  assert.equal(isAvailable(points[1].id, progress, blocks), false)
+  assert.equal(isBlockTestAvailable('first', progress, blocks), false)
+  assert.equal(
+    submitBlockTest(progress, blocks, 'first', correctAnswers(blocks[0].test))
+      .status,
+    'locked',
+  )
+  assert.deepEqual(getNextStep(progress, blocks), {
+    type: 'topic',
+    id: 'office',
+  })
 })
-test('открытие сохраняет позицию и состояние блока', () => {
-  const p = updatePoint(initial(), blocks, points[0].id, {
+test('позиция карточки сохраняется; закрытую тему нельзя изменить', () => {
+  const progress = updatePoint(initial(), blocks, 'office', {
     status: 'in_progress',
     cardIndex: 1,
   })
-  assert.equal(p.blocks[blocks[0].id], 'in_progress')
-  const restored = normalizeProgress(JSON.parse(JSON.stringify(p)), blocks)
-  assert.equal(restored.points[points[0].id].cardIndex, 1)
-  assert.equal(restored.currentCardIndex, 1)
-})
-test('завершение открывает следующую тему и сохраняет время', () => {
-  const p = complete(initial(), points[0].id)
-  assert.equal(p.points[points[0].id].completedAt, '2026-01-01')
-  assert.equal(isAvailable(points[1].id, p, blocks), true)
-  assert.equal(p.points[points[1].id].status, 'not_started')
-  assert.equal(p.blocks[blocks[0].id], 'in_progress')
-})
-test('закрытую тему нельзя изменить', () => {
-  const p = updatePoint(initial(), blocks, points[1].id, {
-    status: 'completed',
-  })
-  assert.equal(p.points[points[1].id].status, 'not_started')
-})
-test('завершение блока и всего маршрута', () => {
-  let p = initial()
-  for (const [i, point] of points.entries()) {
-    p = complete(p, point.id)
-    if (i === 2) assert.equal(p.blocks[blocks[0].id], 'completed')
-  }
-  assert.equal(
-    Object.values(p.blocks).every((s) => s === 'completed'),
-    true,
-  )
-  assert.equal(
-    Object.values(p.points).filter((x) => x.status === 'completed').length,
-    15,
-  )
-})
-test('повторный просмотр не сбрасывает статус', () => {
-  let p = complete(initial(), points[0].id)
-  p = updatePoint(p, blocks, points[0].id, { cardIndex: 1 })
-  assert.equal(p.points[points[0].id].status, 'completed')
-})
-test('повреждённые данные безопасны, статусы блоков пересчитываются', () => {
-  const p = normalizeProgress(
-    {
-      version: 1,
-      points: { [points[0].id]: { status: 'invalid', cardIndex: 999 } },
-      blocks: { [blocks[0].id]: 'completed' },
-    },
+  const restored = normalizeProgress(
+    JSON.parse(JSON.stringify(progress)),
     blocks,
   )
-  assert.equal(p.points[points[0].id].status, 'not_started')
-  assert.equal(p.blocks[blocks[0].id], 'not_started')
+  assert.equal(restored.points.office.cardIndex, 1)
+  assert.equal(restored.currentCardIndex, 1)
+  assert.equal(restored.blocks.first, 'in_progress')
   assert.equal(
-    normalizeProgress(null, blocks).points[points[0].id].status,
+    updatePoint(restored, blocks, 'moodle', { status: 'completed' }),
+    restored,
+  )
+})
+test('чтение блока и обновление страницы не завершают раздел и не обходят тест', () => {
+  const progress = readBlock(initial(), blocks[0])
+  for (const state of [
+    progress,
+    normalizeProgress(JSON.parse(JSON.stringify(progress)), blocks),
+  ]) {
+    assert.equal(state.blocks.first, 'in_progress')
+    assert.equal(isAvailable('moodle', state, blocks), false)
+    assert.equal(isBlockTestAvailable('first', state, blocks), true)
+    assert.equal(isBlockTestAvailable('study', state, blocks), false)
+    assert.deepEqual(getNextStep(state, blocks), { type: 'test', id: 'first' })
+  }
+})
+test('одна ошибка отклоняет всю попытку; повторы не ограничены и полный успех открывает следующий блок', () => {
+  const progress = readBlock(initial(), blocks[0])
+  const answers = correctAnswers(blocks[0].test)
+  answers['first-schedule'] = { type: 'single_choice', optionId: 'old' }
+  const failed = submitBlockTest(progress, blocks, 'first', answers)
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.progress, progress)
+  assert.equal(failed.celebration, null)
+  assert.equal(failed.progress.blocks.first, 'in_progress')
+  assert.equal(isAvailable('moodle', failed.progress, blocks), false)
+  for (let index = 0; index < 30; index++)
+    assert.equal(
+      submitBlockTest(progress, blocks, 'first', answers).status,
+      'failed',
+    )
+  assert.equal(submitBlockTest(progress, blocks, 'first', {}).status, 'failed')
+  const passed = submitBlockTest(
+    progress,
+    blocks,
+    'first',
+    correctAnswers(blocks[0].test),
+  )
+  assert.equal(passed.status, 'passed')
+  assert.equal(passed.progress.blocks.first, 'completed')
+  assert.equal(isAvailable('moodle', passed.progress, blocks), true)
+  assert.equal(passed.celebration, 'block')
+})
+test('повторное чтение и пересдача не сбрасывают результат и не повторяют поздравление', () => {
+  const progress = finishBlock(initial(), blocks[0])
+  const reread = updatePoint(progress, blocks, 'office', {
+    status: 'in_progress',
+    cardIndex: 0,
+  })
+  assert.equal(reread.points.office.status, 'completed')
+  assert.equal(reread.blocks.first, 'completed')
+  assert.equal(isAvailable('office', reread, blocks), true)
+  assert.equal(getCelebrationLevel(reread, blocks, 'office'), null)
+  assert.equal(
+    submitBlockTest(reread, blocks, 'first', {}).progress.blocks.first,
+    'completed',
+  )
+  assert.equal(
+    submitBlockTest(reread, blocks, 'first', correctAnswers(blocks[0].test))
+      .celebration,
+    null,
+  )
+})
+test('темы, блоки и программа поздравляют при соответствующем первом завершении', () => {
+  let progress = initial()
+  for (const [index, block] of blocks.entries()) {
+    for (const point of block.points) {
+      progress = updatePoint(progress, blocks, point.id, {
+        status: 'in_progress',
+      })
+      assert.equal(getCelebrationLevel(progress, blocks, point.id), 'topic')
+      progress = updatePoint(progress, blocks, point.id, {
+        status: 'completed',
+      })
+      assert.equal(getCelebrationLevel(progress, blocks, point.id), null)
+    }
+    const result = submitBlockTest(
+      progress,
+      blocks,
+      block.id,
+      correctAnswers(block.test),
+    )
+    assert.equal(
+      result.celebration,
+      index === blocks.length - 1 ? 'onboarding' : 'block',
+    )
+    progress = result.progress
+  }
+  assert.ok(
+    Object.values(progress.blocks).every((status) => status === 'completed'),
+  )
+  assert.equal(getNextStep(progress, blocks), null)
+  const restored = normalizeProgress(
+    JSON.parse(JSON.stringify(progress)),
+    blocks,
+  )
+  assert.equal(
+    submitBlockTest(
+      restored,
+      blocks,
+      'life',
+      correctAnswers(blocks.at(-1).test),
+    ).celebration,
+    null,
+  )
+})
+test('миграция версии 1 сохраняет завершённые разделы, частичный раздел требует теста', () => {
+  const legacy = {
+    version: 1,
+    points: Object.fromEntries(
+      points
+        .slice(0, 4)
+        .map((point) => [
+          point.id,
+          { status: 'completed', cardIndex: 1, completedAt: '2026-11-11' },
+        ]),
+    ),
+  }
+  const restored = normalizeProgress(legacy, blocks)
+  assert.equal(restored.version, 2)
+  assert.equal(restored.blocks.first, 'completed')
+  assert.equal(restored.blocks.study, 'in_progress')
+  assert.equal(isAvailable('performance', restored, blocks), true)
+  assert.ok(restored.passedTests.first)
+  assert.equal(restored.passedTests.study, undefined)
+  assert.equal(restored.points.schedule.cardIndex, 1)
+})
+test('версия 2 игнорирует подставленный статус блока и повреждённое свидетельство', () => {
+  const progress = readBlock(initial(), blocks[0])
+  assert.equal(
+    normalizeProgress({ ...progress, blocks: { first: 'completed' } }, blocks)
+      .blocks.first,
+    'in_progress',
+  )
+  assert.equal(
+    normalizeProgress(
+      { ...progress, passedTests: { first: 'invalid' } },
+      blocks,
+    ).blocks.first,
+    'in_progress',
+  )
+  assert.equal(
+    normalizeProgress(
+      { ...initial(), passedTests: { first: '2026-11-11' } },
+      blocks,
+    ).blocks.first,
+    'not_started',
+  )
+  assert.equal(
+    normalizeProgress({ version: 99 }, blocks).blocks.first,
+    'not_started',
+  )
+  assert.equal(
+    normalizeProgress(null, blocks).points.office.status,
     'not_started',
   )
 })
-test('изменение содержимого сохраняет известные точки и удаляет старые', () => {
-  const saved = complete(initial(), points[0].id)
-  saved.points.removed = { status: 'completed', cardIndex: 0 }
-  const restored = normalizeProgress(saved, blocks)
-  assert.equal(restored.points[points[0].id].status, 'completed')
+test('неизвестные темы удаляются, индексы карточек ограничиваются текущим содержимым', () => {
+  const progress = initial()
+  progress.points.removed = { status: 'completed', cardIndex: 0 }
+  progress.points.office.cardIndex = 999
+  const restored = normalizeProgress(progress, blocks)
   assert.equal(restored.points.removed, undefined)
-  assert.equal(restored.points[points[14].id].status, 'not_started')
+  assert.equal(restored.points.office.cardIndex, points[0].cards.length - 1)
 })
-test('сброс и неизвестная версия возвращают начальное состояние', () => {
-  assert.equal(
-    normalizeProgress({ version: 99 }, blocks).blocks[blocks[0].id],
-    'not_started',
-  )
-  assert.equal(initial().currentPointId, null)
-})
-test('хранилище восстанавливает прогресс, обрабатывает повреждённый JSON и сбрасывается', async () => {
+test('репозиторий сохраняет успешный тест и блокировку после незавершённой попытки', async () => {
   const data = new Map()
   globalThis.localStorage = {
     getItem: (key) => data.get(key) ?? null,
@@ -110,76 +220,31 @@ test('хранилище восстанавливает прогресс, обр
     removeItem: (key) => data.delete(key),
   }
   const repository = new LocalStorageProgressRepository()
-  const saved = complete(initial(), points[0].id)
-  await repository.saveProgress(saved)
+  await repository.saveProgress(readBlock(initial(), blocks[0]))
   assert.equal(
-    normalizeProgress(await repository.getProgress(), blocks).points[
-      points[0].id
-    ].status,
-    'completed',
+    isAvailable(
+      'moodle',
+      normalizeProgress(await repository.getProgress(), blocks),
+      blocks,
+    ),
+    false,
   )
+  await repository.saveProgress(finishBlock(initial(), blocks[0]))
+  const restored = normalizeProgress(await repository.getProgress(), blocks)
+  assert.equal(restored.blocks.first, 'completed')
+  assert.equal(isAvailable('moodle', restored, blocks), true)
   data.set('university-onboarding:progress:v1', '{')
   assert.equal(
-    normalizeProgress(await repository.getProgress(), blocks).points[
-      points[0].id
-    ].status,
+    normalizeProgress(await repository.getProgress(), blocks).blocks.first,
     'not_started',
   )
-  await repository.saveProgress(saved)
   await repository.resetProgress()
   assert.equal(data.size, 0)
+  assert.deepEqual(emptyProgress().passedTests, {})
 })
-test('поздравление только при первом завершении последней темы всей программы', () => {
-  let progress = initial()
-  for (const point of points.slice(0, -1)) {
-    progress = updatePoint(progress, blocks, point.id, {
-      status: 'in_progress',
-    })
-    assert.equal(completesProgram(progress, blocks, point.id), false)
-    progress = complete(progress, point.id)
-  }
-  const last = points.at(-1)
-  assert.equal(completesProgram(progress, blocks, last.id), false)
-  progress = updatePoint(progress, blocks, last.id, { status: 'in_progress' })
-  assert.equal(completesProgram(progress, blocks, last.id), true)
-  progress = complete(progress, last.id)
-  assert.equal(completesProgram(progress, blocks, last.id), false)
-  const restored = normalizeProgress(
-    JSON.parse(JSON.stringify(progress)),
-    blocks,
-  )
-  assert.equal(completesProgram(restored, blocks, last.id), false)
-  assert.equal(
-    Object.values(restored.blocks).every((status) => status === 'completed'),
-    true,
-  )
-})
-test('уровень награды соответствует первому завершению и приоритету', () => {
-  let progress = initial()
-  assert.equal(getCelebrationLevel(progress, blocks, points[1].id), null)
-  for (const [index, point] of points.entries()) {
-    progress = updatePoint(progress, blocks, point.id, {
-      status: 'in_progress',
-    })
-    const expected =
-      index === points.length - 1
-        ? 'onboarding'
-        : index % 3 === 2
-          ? 'block'
-          : 'topic'
-    assert.equal(getCelebrationLevel(progress, blocks, point.id), expected)
-    progress = complete(progress, point.id)
-    assert.equal(getCelebrationLevel(progress, blocks, point.id), null)
-  }
-  const restored = normalizeProgress(
-    JSON.parse(JSON.stringify(progress)),
-    blocks,
-  )
-  assert.equal(getCelebrationLevel(restored, blocks, points.at(-1).id), null)
-})
-test('число кубков и интенсивность звёзд растут с уровнем', () => {
+test('три уровня наград сохраняют растущую интенсивность', () => {
   assert.deepEqual(
-    Object.values(celebrationConfig).map((value) => value.trophies),
+    Object.values(celebrationConfig).map((item) => item.trophies),
     [1, 3, 5],
   )
   assert.ok(celebrationConfig.topic.stars < celebrationConfig.block.stars)
