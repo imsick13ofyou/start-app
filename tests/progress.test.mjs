@@ -12,7 +12,8 @@ import {
   submitBlockTest,
   getNextStep,
 } from '../src/entities/onboarding/model.ts'
-import { LocalStorageProgressRepository } from '../src/shared/api/progressRepository.ts'
+import { HttpProgressRepository } from '../src/shared/api/progressRepository.ts'
+import { ApiClient } from '../src/shared/api/client.ts'
 import { celebrationConfig } from '../src/shared/ui/celebration/config.ts'
 import { initial, readBlock, finishBlock, correctAnswers } from './helpers.mjs'
 const points = orderedPoints(blocks)
@@ -212,14 +213,27 @@ test('неизвестные темы удаляются, индексы кар�
   assert.equal(restored.points.removed, undefined)
   assert.equal(restored.points.office.cardIndex, points[0].cards.length - 1)
 })
-test('репозиторий сохраняет успешный тест и блокировку после незавершённой попытки', async () => {
-  const data = new Map()
-  globalThis.localStorage = {
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => data.set(key, value),
-    removeItem: (key) => data.delete(key),
-  }
-  const repository = new LocalStorageProgressRepository()
+test('HTTP-репозиторий сохраняет успешный тест и блокировку после незавершённой попытки', async (t) => {
+  let snapshot = null
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.example.test/api/progress')
+    assert.equal(options.headers.Authorization, 'Bearer session-token')
+    if (options.method === 'PUT') {
+      assert.equal(options.headers['Content-Type'], 'application/json')
+      snapshot = JSON.parse(options.body)
+      return Response.json({ message: 'Progress saved' })
+    }
+    if (options.method === 'DELETE') {
+      snapshot = null
+      return new Response(null, { status: 204 })
+    }
+    return snapshot
+      ? Response.json(snapshot)
+      : Response.json({ message: 'Progress not found' }, { status: 404 })
+  })
+  const repository = new HttpProgressRepository(
+    new ApiClient('https://api.example.test/', 'session-token'),
+  )
   await repository.saveProgress(readBlock(initial(), blocks[0]))
   assert.equal(
     isAvailable(
@@ -233,13 +247,12 @@ test('репозиторий сохраняет успешный тест и б�
   const restored = normalizeProgress(await repository.getProgress(), blocks)
   assert.equal(restored.blocks.first, 'completed')
   assert.equal(isAvailable('moodle', restored, blocks), true)
-  data.set('university-onboarding:progress:v1', '{')
+  await repository.resetProgress()
   assert.equal(
     normalizeProgress(await repository.getProgress(), blocks).blocks.first,
     'not_started',
   )
-  await repository.resetProgress()
-  assert.equal(data.size, 0)
+  assert.equal(snapshot, null)
   assert.deepEqual(emptyProgress().passedTests, {})
 })
 test('три уровня наград сохраняют растущую интенсивность', () => {

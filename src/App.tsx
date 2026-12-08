@@ -37,6 +37,7 @@ import {
 import { ContinueButton } from './widgets/progress-navigation/ContinueButton'
 import { CelebrationArt } from './shared/ui/celebration/CelebrationArt'
 import { useProgress } from './app/progress'
+import { useAuth } from './app/auth'
 import { LessonContent } from './widgets/lesson-content/LessonContent'
 import styles from './App.module.css'
 const points = orderedPoints(blocks)
@@ -83,7 +84,10 @@ function ThemeToggle() {
 }
 /** Общая оболочка и навигация. */
 export function Layout() {
-  const { progress, loading, error } = useProgress()
+  const { progress, loading, ready, saving, error, retry } = useProgress()
+  const { session, logout } = useAuth()
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState<string | null>(null)
   const done = countDone(progress)
   return (
     <>
@@ -104,6 +108,30 @@ export function Layout() {
             <Link to="/achievements">Достижения</Link>
           </nav>
           <ThemeToggle />
+          <Button
+            variant="subtle"
+            size="xs"
+            title={`Выполнен вход: ${session.user.email}`}
+            loading={loggingOut}
+            disabled={saving || (ready && Boolean(error))}
+            onClick={async () => {
+              setLoggingOut(true)
+              setLogoutError(null)
+              try {
+                await logout()
+              } catch (error) {
+                setLogoutError(
+                  error instanceof Error
+                    ? error.message
+                    : 'Не удалось выйти. Попробуй снова.',
+                )
+              } finally {
+                setLoggingOut(false)
+              }
+            }}
+          >
+            Выйти
+          </Button>
           <div className={styles.headerProgress}>
             <div>
               <span>ТВОЙ ПРОГРЕСС</span>
@@ -119,13 +147,49 @@ export function Layout() {
         </div>
       </header>
       {error && (
-        <Alert title="Не удалось сохранить прогресс">
-          Продолжать можно, но изменения могут не сохраниться после закрытия
-          страницы.
+        <Alert
+          color="red"
+          title={
+            ready
+              ? 'Не удалось сохранить прогресс'
+              : 'Не удалось загрузить прогресс'
+          }
+        >
+          {error}{' '}
+          {ready &&
+            'Изменения пока остаются только на этой странице. Не закрывай её до сохранения.'}
+          <Button
+            variant="light"
+            size="xs"
+            ml="sm"
+            onClick={retry}
+            loading={loading || saving}
+          >
+            Повторить
+          </Button>
         </Alert>
+      )}
+      {logoutError && (
+        <Alert color="red" title="Не удалось выйти">
+          {logoutError}
+        </Alert>
+      )}
+      {ready && (
+        <div role="status" className={styles.syncStatus}>
+          {saving
+            ? 'Сохраняем прогресс…'
+            : error
+              ? 'Есть несохранённые изменения'
+              : 'Прогресс синхронизирован'}
+        </div>
       )}
       {loading ? (
         <main className={styles.loading}>Загружаем твой маршрут…</main>
+      ) : !ready ? (
+        <main className={styles.empty}>
+          <h1>Маршрут пока недоступен</h1>
+          <p>Повтори загрузку, чтобы продолжить с сохранённого места.</p>
+        </main>
       ) : (
         <div className={styles.routeContent}>
           <Outlet />

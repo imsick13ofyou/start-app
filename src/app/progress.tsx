@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -21,11 +22,17 @@ import {
 } from '../entities/onboarding/model'
 import type { TestAnswers } from '../entities/onboarding/assessment'
 import { createProgressRepository } from '../shared/api/progressRepository'
-const repository = createProgressRepository()
+import { useAuth } from './auth'
+
+type Operation =
+  { type: 'save'; snapshot: ProgressSnapshot } | { type: 'reset' }
 type ContextValue = {
   progress: ProgressSnapshot
   loading: boolean
-  error: boolean
+  ready: boolean
+  saving: boolean
+  error: string | null
+  retry: () => void
   update: (id: string, change: Partial<PointProgress>) => void
   reset: () => void
   submitTest: (
@@ -36,58 +43,138 @@ type ContextValue = {
 const Context = createContext<ContextValue | null>(null)
 /** Загружает и последовательно сохраняет прогресс через адаптер. */
 export function ProgressProvider({ children }: { children: ReactNode }) {
+  const { client } = useAuth()
+  const repository = useMemo(() => createProgressRepository(client), [client])
   const [progress, setProgress] = useState(() =>
     normalizeProgress(emptyProgress(), blocks),
   )
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const current = useRef(progress)
   const queue = useRef<Promise<void>>(Promise.resolve())
+  const pending = useRef<Operation | null>(null)
+  const revision = useRef(0)
+  const lifecycle = useRef<{
+    active: boolean
+    controller: AbortController
+  } | null>(null)
   useEffect(() => {
-    let active = true
+    const life = { active: true, controller: new AbortController() }
+    lifecycle.current = life
     repository
-      .getProgress()
+      .getProgress(life.controller.signal)
       .then((data) => {
-        if (active) {
+        if (life.active) {
           const restored = normalizeProgress(data, blocks)
           current.current = restored
           setProgress(restored)
+          setReady(true)
+          setError(null)
         }
       })
-      .catch(() => {
-        if (active) setError(true)
+      .catch((error: unknown) => {
+        if (life.active)
+          setError(
+            error instanceof Error
+              ? error.message
+              : 'Не удалось загрузить прогресс.',
+          )
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (life.active) setLoading(false)
       })
     return () => {
-      active = false
+      life.active = false
+      life.controller.abort()
     }
-  }, [])
-  const commit = useCallback((next: ProgressSnapshot) => {
-    const unlocked = getNewAchievements(current.current, next, blocks)
-    current.current = next
-    setProgress(next)
-    if (unlocked.length)
-      notifications.show({
-        id: `achievement-${unlocked.map((item) => item.id).join('-')}`,
-        title:
-          unlocked.length === 1 ? 'Новое достижение!' : 'Новые достижения!',
-        message: `${unlocked.map((item) => `«${item.title}»`).join(' и ')} — ${unlocked.length === 1 ? 'значок добавлен' : 'значки добавлены'} на доску достижений.`,
-        autoClose: 8000,
-        closeButtonProps: { 'aria-label': 'Закрыть уведомление о достижении' },
+  }, [repository, attempt])
+
+  // Каждый PUT заменяет весь снимок. Очередь сохраняет порядок PUT и DELETE.
+  const persist = useCallback(
+    (operation: Operation) => {
+      const life = lifecycle.current
+      if (!life?.active) return
+      pending.current = operation
+      const requestRevision = ++revision.current
+      setSaving(true)
+      queue.current = queue.current.then(async () => {
+        if (!life.active) return
+        try {
+          if (operation.type === 'reset')
+            await repository.resetProgress(life.controller.signal)
+          else
+            await repository.saveProgress(
+              operation.snapshot,
+              life.controller.signal,
+            )
+          if (life.active && revision.current === requestRevision) {
+            pending.current = null
+            setError(null)
+          }
+        } catch (error) {
+          if (life.active && revision.current === requestRevision)
+            setError(
+              error instanceof Error
+                ? error.message
+                : 'Не удалось сохранить прогресс.',
+            )
+        } finally {
+          if (life.active && revision.current === requestRevision)
+            setSaving(false)
+        }
       })
-    queue.current = queue.current
-      .catch(() => {})
-      .then(() => repository.saveProgress(next))
-      .then(() => setError(false))
-      .catch(() => setError(true))
-  }, [])
+    },
+    [repository],
+  )
+
+  useEffect(() => {
+    if (!saving && !(ready && error)) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saving, ready, error])
+
+  const retry = useCallback(() => {
+    if (pending.current) persist(pending.current)
+    else {
+      setLoading(true)
+      setError(null)
+      setAttempt((value) => value + 1)
+    }
+  }, [persist])
+
+  const commit = useCallback(
+    (next: ProgressSnapshot) => {
+      const unlocked = getNewAchievements(current.current, next, blocks)
+      current.current = next
+      setProgress(next)
+      if (unlocked.length)
+        notifications.show({
+          id: `achievement-${unlocked.map((item) => item.id).join('-')}`,
+          title:
+            unlocked.length === 1 ? 'Новое достижение!' : 'Новые достижения!',
+          message: `${unlocked.map((item) => `«${item.title}»`).join(' и ')} — ${unlocked.length === 1 ? 'значок добавлен' : 'значки добавлены'} на доску достижений.`,
+          autoClose: 8000,
+          closeButtonProps: {
+            'aria-label': 'Закрыть уведомление о достижении',
+          },
+        })
+      persist({ type: 'save', snapshot: next })
+    },
+    [persist],
+  )
   const update = useCallback(
     (id: string, change: Partial<PointProgress>) => {
+      if (!ready) return
       commit(updatePoint(current.current, blocks, id, change))
     },
-    [commit],
+    [commit, ready],
   )
   const submitTest = useCallback(
     (blockId: string, answers: TestAnswers) => {
@@ -98,19 +185,26 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     [commit],
   )
   const reset = useCallback(() => {
+    if (!ready) return
     notifications.clean()
     const next = normalizeProgress(emptyProgress(), blocks)
     current.current = next
     setProgress(next)
-    queue.current = queue.current
-      .catch(() => {})
-      .then(() => repository.resetProgress())
-      .then(() => setError(false))
-      .catch(() => setError(true))
-  }, [])
+    persist({ type: 'reset' })
+  }, [persist, ready])
   return (
     <Context.Provider
-      value={{ progress, loading, error, update, reset, submitTest }}
+      value={{
+        progress,
+        loading,
+        ready,
+        saving,
+        error,
+        retry,
+        update,
+        reset,
+        submitTest,
+      }}
     >
       {children}
     </Context.Provider>

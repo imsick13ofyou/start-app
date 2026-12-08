@@ -26,6 +26,7 @@ import {
   Welcome,
 } from './App'
 import { ProgressProvider } from './app/progress'
+import { AuthProvider } from './app/auth'
 import { AchievementBoard } from './widgets/achievements/AchievementBoard'
 
 const rootRoute = createRootRoute({
@@ -102,9 +103,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="light">
       <Notifications position="bottom-right" limit={2} zIndex={500} />
-      <ProgressProvider>
-        <RouterProvider router={router} />
-      </ProgressProvider>
+      <AuthProvider>
+        <ProgressProvider>
+          <RouterProvider router={router} />
+        </ProgressProvider>
+      </AuthProvider>
     </MantineProvider>
   </StrictMode>,
 )
